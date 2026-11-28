@@ -11,7 +11,7 @@ function score(guess,target){let out=Array(9).fill('r'),counts={};for(let i=0;i<
 const ORIGIN='https://naoya-lab.github.io', TTL=86400000;
 const fail=(message,status=400)=>new Response(message,{status});
 export default {async fetch(req,env){
- const u=new URL(req.url);if(u.pathname==='/health')return Response.json({ok:true,protocol:1});
+ const u=new URL(req.url);if(u.pathname==='/health')return Response.json({ok:true,protocol:2});
  const m=u.pathname.match(/^\/room\/(\d{6})$/);
  if(!m||req.headers.get('Upgrade')?.toLowerCase()!=='websocket')return fail('Not found',404);
  if(req.headers.get('Origin')!==ORIGIN)return fail('Forbidden',403);
@@ -20,13 +20,13 @@ export default {async fetch(req,env){
 }};
 export class GameRoom{
  constructor(ctx,env){this.ctx=ctx;this.sql=ctx.storage.sql;this.sql.exec('CREATE TABLE IF NOT EXISTS room (id INTEGER PRIMARY KEY, data TEXT NOT NULL)')}
- load(){let row=[...this.sql.exec('SELECT data FROM room WHERE id=1')][0];if(!row)return null;let s=JSON.parse(row.data);if(s.expires<=Date.now()){this.sql.exec('DELETE FROM room');return null}return s}
+ load(){let row=[...this.sql.exec('SELECT data FROM room WHERE id=1')][0];if(!row)return null;let s=JSON.parse(row.data);s.guesses??=['',''];if(s.expires<=Date.now()){this.sql.exec('DELETE FROM room');return null}return s}
  save(s){s.expires=Date.now()+TTL;this.sql.exec('INSERT OR REPLACE INTO room VALUES (1,?)',JSON.stringify(s));this.ctx.waitUntil(this.ctx.storage.setAlarm(s.expires))}
  async alarm(){let s=this.load();if(s)await this.ctx.storage.setAlarm(s.expires);else{for(const ws of this.ctx.getWebSockets())try{ws.close(1000,'Room expired')}catch{}}}
  async fetch(req){if(this.ctx.getWebSockets().length>=12)return fail('Room busy',429);const pair=new WebSocketPair();this.ctx.acceptWebSocket(pair[1]);pair[1].serializeAttachment({token:null,last:0});return new Response(null,{status:101,webSocket:pair[0]})}
  send(ws,obj){try{ws.send(JSON.stringify(obj))}catch{}}
  error(ws,msg){this.send(ws,{type:'error',message:msg})}
- view(s,i){const other=1-i;return {type:'state',me:i,players:s.players.length,ready:s.answers.map(Boolean),myAnswer:s.answers[i]||'',phase:s.phase,turn:s.turn,winner:s.winner,rows:s.rows,round:s.round,rematch:s.rematch,answers:s.phase==='finished'?s.answers:null}}
+ view(s,i){const other=1-i;return {type:'state',me:i,players:s.players.length,ready:s.answers.map(Boolean),guessReady:(s.guesses||['','']).map(Boolean),myGuess:s.guesses?.[i]||'',myAnswer:s.answers[i]||'',phase:s.phase,turn:s.turn,winner:s.winner,rows:s.rows,round:s.round,rematch:s.rematch,answers:s.phase==='finished'?s.answers:null}}
  broadcast(s){for(const ws of this.ctx.getWebSockets()){const token=ws.deserializeAttachment()?.token;const i=s.players.indexOf(token);if(i>=0)this.send(ws,this.view(s,i))}}
  webSocketMessage(ws,msg){try{
  if(typeof msg!=='string'||msg.length>2048){ws.close(1009,'Invalid message');return}
@@ -35,7 +35,7 @@ export class GameRoom{
  if(p.type==='hello'){
   if(typeof p.token!=='string'||!/^[a-f0-9-]{36}$/.test(p.token))return this.error(ws,'接続情報が不正です');
   let i=s?s.players.indexOf(p.token):-1;
-  if(i<0){if(p.mode==='create'){if(s)return this.error(ws,'この合言葉は使用中です。別の番号を選んでください');s={players:[p.token],answers:['',''],rows:[[],[]],phase:'setup',turn:null,winner:null,round:1,rematch:[false,false]}}
+  if(i<0){if(p.mode==='create'){if(s)return this.error(ws,'この合言葉は使用中です。別の番号を選んでください');s={players:[p.token],answers:['',''],guesses:['',''],rows:[[],[]],phase:'setup',turn:null,winner:null,round:1,rematch:[false,false]}}
   else if(p.mode==='join'){if(!s)return this.error(ws,'ルームがありません。先に相手が作成してください');if(s.players.length>=2)return this.error(ws,'ルームは満員です');s.players.push(p.token)}
   else return this.error(ws,'ルームが終了しました。作り直してください');this.save(s)}
   a.token=p.token;ws.serializeAttachment(a);this.broadcast(s);return
@@ -43,11 +43,11 @@ export class GameRoom{
  if(!s||!a.token)return this.error(ws,'再接続してください');
  const i=s.players.indexOf(a.token);if(i<0)return this.error(ws,'参加情報がありません');
  if(p.type==='sync'){this.send(ws,this.view(s,i));return}
- if(p.type==='answer'){if(s.phase!=='setup'||s.answers[i])return this.error(ws,'すでに確定しています');if(typeof p.answer!=='string'||p.answer.length!==9)return this.error(ws,'9マス入力してください');try{valid(p.answer)}catch(e){return this.error(ws,e.message)}s.answers[i]=p.answer;if(s.players.length===2&&s.answers.every(Boolean)){s.phase='playing';s.turn=crypto.getRandomValues(new Uint8Array(1))[0]%2}}
+ if(p.type==='answer'){if(s.phase!=='setup'||s.answers[i])return this.error(ws,'すでに確定しています');if(typeof p.answer!=='string'||p.answer.length!==9)return this.error(ws,'9マス入力してください');try{valid(p.answer)}catch(e){return this.error(ws,e.message)}s.answers[i]=p.answer;if(s.players.length===2&&s.answers.every(Boolean)){s.phase='playing';s.turn=null;s.guesses=['','']}}
  else if(p.type==='unready'){if(s.phase!=='setup'||!s.answers[i]||s.answers[1-i])return this.error(ws,'対戦開始後は出題を変更できません');s.answers[i]=''}
- else if(p.type==='guess'){if(s.phase!=='playing'||s.turn!==i)return this.error(ws,'相手のターンです');if(typeof p.guess!=='string'||p.guess.length!==9||![...p.guess].every(c=>CHARS.includes(c)))return this.error(ws,'9マス入力してください');if(s.rows[i].length>=500)return this.error(ws,'この対戦の上限です');const target=s.answers[1-i];s.rows[i].push({text:p.guess,colors:score(p.guess,target)});if(p.guess===target){s.phase='finished';s.winner=i;s.turn=null}else s.turn=1-i}
+ else if(p.type==='guess'||p.type==='unguess'){if(s.phase!=='playing')return this.error(ws,'対戦中ではありません');if(p.round!==s.round||p.step!==s.rows[i].length)return this.error(ws,'判定が完了しました。最新の状態を確認してください');if(p.type==='unguess'){if(!s.guesses[i]||s.guesses[1-i])return this.error(ws,'判定済みの予想は変更できません');s.guesses[i]=''}else{if(s.guesses[i])return this.error(ws,'予想は確定済みです');if(typeof p.guess!=='string'||p.guess.length!==9||![...p.guess].every(c=>CHARS.includes(c)))return this.error(ws,'9マス入力してください');if(s.rows[i].length>=500)return this.error(ws,'この対戦の上限です');s.guesses[i]=p.guess;if(s.guesses.every(Boolean)){const hits=s.guesses.map((g,j)=>g===s.answers[1-j]);for(let j=0;j<2;j++)s.rows[j].push({text:s.guesses[j],colors:score(s.guesses[j],s.answers[1-j])});s.guesses=['',''];if(hits.some(Boolean)){s.phase='finished';s.winner=hits.every(Boolean)?null:hits[0]?0:1;s.turn=null}}}}
  else if(p.type==='leave'){this.sql.exec('DELETE FROM room');this.ctx.waitUntil(this.ctx.storage.deleteAlarm());for(const peer of this.ctx.getWebSockets()){const t=peer.deserializeAttachment()?.token;if(s.players.includes(t))this.send(peer,{type:'ended',message:'対戦ルームが終了しました'});try{peer.close(1000,'Room ended')}catch{}}return}
- else if(p.type==='rematch'){if(s.phase!=='finished')return this.error(ws,'対戦終了後に再戦できます');s.rematch[i]=true;if(s.rematch.every(Boolean)){s.answers=['',''];s.rows=[[],[]];s.phase='setup';s.turn=null;s.winner=null;s.round++;s.rematch=[false,false]}}
+ else if(p.type==='rematch'){if(s.phase!=='finished')return this.error(ws,'対戦終了後に再戦できます');s.rematch[i]=true;if(s.rematch.every(Boolean)){s.answers=['',''];s.guesses=['',''];s.rows=[[],[]];s.phase='setup';s.turn=null;s.winner=null;s.round++;s.rematch=[false,false]}}
  else return this.error(ws,'不明な操作です');
  this.save(s);this.broadcast(s);
  }catch(e){this.error(ws,'処理できませんでした')}}
