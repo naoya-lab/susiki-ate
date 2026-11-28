@@ -57,7 +57,7 @@ function generate(n,level=String(n)){
   }
   const metrics={};if(!unique(n,q.clues,18000,metrics))continue;
   const stats=evaluateBoard(n,q.clues,metrics.basic??1);
-  if(hard&&(stats.count>Math.ceil(n*n*.60)||stats.basic>0.80))continue;
+  if(hard&&(stats.count>Math.ceil(n*n*.65)||stats.basic>0.80))continue;
   const score=stats.basic*(hard?120:45)+stats.patterns/(n*n)*12+stats.count/(n*n)*30;
   q.level=level;q.metrics=stats;
   if(!best||score<best.score)best={q,score};
@@ -76,7 +76,8 @@ function draw(t,r,c){let k=t+':'+r+':'+c,x=pos(c),y=pos(r),x2=x+(t==='h'?s:0),y2
 for(let r=0;r<=n;r++)for(let c=0;c<n;c++)draw('h',r,c);for(let r=0;r<n;r++)for(let c=0;c<=n;c++)draw('v',r,c);for(let r=0;r<=n;r++)for(let c=0;c<=n;c++)svg('circle',{cx:pos(c),cy:pos(r),r:2.7,fill:'#344054','pointer-events':'none'},b);
 $('undo').disabled=!history.length||p.won;$('status').textContent=p.won?'クリア！ すべての線が一つの輪になりました。':'数字の条件を満たしたマス：'+p.clues.filter((v,i)=>v!==null&&v===counts(Math.floor(i/n),i%n)).length+' / '+p.clues.filter(v=>v!==null).length}
 function update(){p.won=solved();save();render()}
-function fresh(){const level=$('size').value;const next=generate(level==='expert'?10:+level,level);if(!next){$('status').textContent='一意解の問題を生成できませんでした。「新しい問題」をもう一度押してください。';return}p=next;history=[];update()}
+let generating=false;
+function fresh(){if(generating)return;generating=true;$('new').disabled=true;$('status').textContent='問題を生成中…';const level=$('size').value;setTimeout(()=>{try{const next=generate(level==='expert'?10:+level,level);if(!next){$('status').textContent='一意解の問題を生成できませんでした。「新しい問題」をもう一度押してください。';return}p=next;history=[];update()}finally{generating=false;$('new').disabled=false}},30)}
 $('new').onclick=()=>{if(!p||p.won||!Object.keys(p.marks).length||confirm('新しい問題に切り替えますか？'))fresh()};
 $('reset').onclick=()=>{if(p&&confirm('この問題を最初からやり直しますか？')){p.marks={};history=[];update()}};
 $('undo').onclick=()=>{let h=history.pop();if(!h)return;if(h[1])p.marks[h[0]]=h[1];else delete p.marks[h[0]];update()};
