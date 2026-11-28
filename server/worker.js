@@ -45,6 +45,7 @@ export class GameRoom{
  if(p.type==='sync'){this.send(ws,this.view(s,i));return}
  if(p.type==='answer'){if(s.phase!=='setup'||s.answers[i])return this.error(ws,'すでに確定しています');if(typeof p.answer!=='string'||p.answer.length!==9)return this.error(ws,'9マス入力してください');try{valid(p.answer)}catch(e){return this.error(ws,e.message)}s.answers[i]=p.answer;if(s.players.length===2&&s.answers.every(Boolean)){s.phase='playing';s.turn=crypto.getRandomValues(new Uint8Array(1))[0]%2}}
  else if(p.type==='guess'){if(s.phase!=='playing'||s.turn!==i)return this.error(ws,'相手のターンです');if(typeof p.guess!=='string'||p.guess.length!==9||![...p.guess].every(c=>CHARS.includes(c)))return this.error(ws,'9マス入力してください');if(s.rows[i].length>=500)return this.error(ws,'この対戦の上限です');const target=s.answers[1-i];s.rows[i].push({text:p.guess,colors:score(p.guess,target)});if(p.guess===target){s.phase='finished';s.winner=i;s.turn=null}else s.turn=1-i}
+ else if(p.type==='leave'){this.sql.exec('DELETE FROM room');this.ctx.waitUntil(this.ctx.storage.deleteAlarm());for(const peer of this.ctx.getWebSockets()){const t=peer.deserializeAttachment()?.token;if(s.players.includes(t))this.send(peer,{type:'ended',message:'対戦ルームが終了しました'});try{peer.close(1000,'Room ended')}catch{}}return}
  else if(p.type==='rematch'){if(s.phase!=='finished')return this.error(ws,'対戦終了後に再戦できます');s.rematch[i]=true;if(s.rematch.every(Boolean)){s.answers=['',''];s.rows=[[],[]];s.phase='setup';s.turn=null;s.winner=null;s.round++;s.rematch=[false,false]}}
  else return this.error(ws,'不明な操作です');
  this.save(s);this.broadcast(s);
