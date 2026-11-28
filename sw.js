@@ -1,4 +1,4 @@
-const VERSION='2.5.0', PREFIX='susiki-ate-shell-', CACHE=PREFIX+VERSION;
+const VERSION='2.6.0', PREFIX='susiki-ate-shell-', CACHE=PREFIX+VERSION;
 self.addEventListener('install',event=>event.waitUntil(self.skipWaiting()));
 self.addEventListener('activate',event=>event.waitUntil((async()=>{for(const k of await caches.keys())if(k.startsWith(PREFIX)&&k!==CACHE)await caches.delete(k);await self.clients.claim()})()));
 self.addEventListener('fetch',event=>{const req=event.request;if(req.method!=='GET'||req.mode!=='navigate'||!req.url.startsWith(self.registration.scope))return;event.respondWith((async()=>{const cache=await caches.open(CACHE);const url=new URL(req.url);const key=new URL(url.pathname.endsWith('/')?url.pathname+'index.html':url.pathname,url.origin).href;try{const res=await fetch(req,{cache:'no-store'});if(res.ok)await cache.put(key,res.clone());return res}catch(e){return (await cache.match(key))||Response.error()}})())});
