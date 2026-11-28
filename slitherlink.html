@@ -8,7 +8,7 @@ const edge=(r,c,d)=>d===0?'h:'+r+':'+c:d===1?'v:'+r+':'+(c+1):d===2?'h:'+(r+1)+'
 function ends(k){let [t,r,c]=k.split(':');r=+r;c=+c;return [r+':'+c,(r+(t==='v'?1:0))+':'+(c+(t==='h'?1:0))]}
 function single(keys){if(!keys.length)return false;let a=new Map();for(const k of keys){let [u,v]=ends(k);if(!a.has(u))a.set(u,[]);if(!a.has(v))a.set(v,[]);a.get(u).push(v);a.get(v).push(u)}if([...a.values()].some(v=>v.length!==2))return false;let seen=new Set(),todo=[a.keys().next().value];while(todo.length){let x=todo.pop();if(seen.has(x))continue;seen.add(x);todo.push(...a.get(x))}return seen.size===a.size}
 function boundary(cells,n){let s=new Set();for(let i of cells){let r=Math.floor(i/n),c=i%n;for(let d=0;d<4;d++){let k=edge(r,c,d);if(s.has(k))s.delete(k);else s.add(k)}}return s}
-function makeCandidate(n){let cells=new Set([Math.floor(Math.random()*n*n)]),goal=Math.floor(n*n*(.35+Math.random()*.25));for(let t=0;t<n*n*12&&cells.size<goal;t++){let a=[...cells],i=a[Math.floor(Math.random()*a.length)],r=Math.floor(i/n),c=i%n,d=Math.floor(Math.random()*4),rr=r+[-1,0,1,0][d],cc=c+[0,1,0,-1][d];if(rr<0||cc<0||rr>=n||cc>=n||cells.has(rr*n+cc))continue;let j=rr*n+cc;cells.add(j);if(!single([...boundary(cells,n)]))cells.delete(j)}let b=boundary(cells,n),clues=[];for(let r=0;r<n;r++)for(let c=0;c<n;c++){let count=[0,1,2,3].filter(d=>b.has(edge(r,c,d))).length;clues.push(count)}return {n,clues,marks:{},won:false}}
+function makeCandidate(n){let cells=new Set([Math.floor(Math.random()*n*n)]),goal=Math.floor(n*n*(.35+Math.random()*.25));for(let t=0;t<n*n*12&&cells.size<goal;t++){let a=[...cells],i=a[Math.floor(Math.random()*a.length)],r=Math.floor(i/n),c=i%n,d=Math.floor(Math.random()*4),rr=r+[-1,0,1,0][d],cc=c+[0,1,0,-1][d];if(rr<0||cc<0||rr>=n||cc>=n||cells.has(rr*n+cc))continue;let j=rr*n+cc;let adjacent=0;for(let k=0;k<4;k++){let y=rr+[-1,0,1,0][k],x=cc+[0,1,0,-1][k];if(y>=0&&x>=0&&y<n&&x<n&&cells.has(y*n+x))adjacent++}if(adjacent>1&&Math.random()<.8)continue;cells.add(j);if(!single([...boundary(cells,n)]))cells.delete(j)}let b=boundary(cells,n),clues=[];for(let r=0;r<n;r++)for(let c=0;c<n;c++){let count=[0,1,2,3].filter(d=>b.has(edge(r,c,d))).length;clues.push(count)}return {n,clues,marks:{},won:false}}
 
 function unique(n,clues,limit=18000,metrics=null){
  const keys=[],idx=new Map(),verts=Array.from({length:(n+1)**2},()=>[]),pairs=[];
@@ -16,7 +16,7 @@ function unique(n,clues,limit=18000,metrics=null){
  for(let r=0;r<=n;r++)for(let c=0;c<n;c++)add('h:'+r+':'+c);
  for(let r=0;r<n;r++)for(let c=0;c<=n;c++)add('v:'+r+':'+c);
  const cs=clues.flatMap((v,i)=>v===null?[]:[{ids:[0,1,2,3].map(d=>idx.get(edge(Math.floor(i/n),i%n,d))),v}]);
- let nodes=0,solutions=0,timeout=false;const deadline=Date.now()+(n===15?100:45);
+ let nodes=0,solutions=0,timeout=false;const deadline=Date.now()+(n===15?240:100);
  function search(a){
   if(solutions>1||timeout)return;
   if(++nodes>limit||Date.now()>deadline){timeout=true;return}
@@ -44,7 +44,7 @@ function evaluateBoard(n,c,basic){let count=0,patterns=0;for(let i=0;i<c.length;
 function generate(n,level=String(n)){
  const config={'5':[.60,1,2],'7':[.48,.85,3],'10':[.40,.65,4],expert:[.34,.40,6],'15':[.35,.35,4]}[level]||[.40,.65,4];
  const [ratio,goal,attempts]=config,target=Math.ceil(n*n*ratio),hard=level==='expert'||level==='15';
- let best=null;const deadline=Date.now()+(n===15?5000:2500);
+ let best=null;const deadline=Date.now()+(n===15?8500:4500);
  for(let attempt=0;attempt<attempts&&Date.now()<deadline;attempt++){
   const q=makeCandidate(n);if(!unique(n,q.clues))continue;
   let order=Array.from({length:n*n},(_,i)=>i),count=n*n;
@@ -53,10 +53,11 @@ function generate(n,level=String(n)){
    order.sort((a,b)=>clueWeight(n,q.clues,b)-clueWeight(n,q.clues,a)||tie[a]-tie[b]);
    const i=order.shift(),old=q.clues[i];q.clues[i]=null;
    if(unique(n,q.clues))count--;else q.clues[i]=old;
-   if(count<=target&&!hard)break;
+   if(count<=target)break;
   }
   const metrics={};if(!unique(n,q.clues,18000,metrics))continue;
   const stats=evaluateBoard(n,q.clues,metrics.basic??1);
+  if(hard&&(stats.count>Math.ceil(n*n*.60)||stats.basic>0.80))continue;
   const score=stats.basic*(hard?120:45)+stats.patterns/(n*n)*12+stats.count/(n*n)*30;
   q.level=level;q.metrics=stats;
   if(!best||score<best.score)best={q,score};
