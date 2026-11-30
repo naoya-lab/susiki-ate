@@ -1,5 +1,24 @@
 const ORIGIN='https://naoya-lab.github.io';const headers={'Access-Control-Allow-Origin':ORIGIN,'Access-Control-Allow-Headers':'Content-Type','Access-Control-Allow-Methods':'POST, OPTIONS','Content-Type':'application/json','Cache-Control':'no-store'};const res=(v,status=200)=>new Response(JSON.stringify(v),{status,headers});const mills=[[0,1,2],[3,4,5],[6,7,8],[9,10,11],[12,13,14],[15,16,17],[18,19,20],[21,22,23],[0,9,21],[3,10,18],[6,11,15],[1,4,7],[16,19,22],[8,12,17],[5,13,20],[2,14,23]],me=mills.flatMap(([a,b,c])=>[[a,b],[b,c]]);const be=[];for(let i=0;i<25;i++)for(let j=i+1;j<25;j++){const x=Math.abs(i%5-j%5),y=Math.abs((i/5|0)-(j/5|0));if(x+y===1||x===1&&y===1&&(i%5+(i/5|0))%2===0)be.push([i,j])}
-function cubePattern(level){const n=level==='hard'?9:level==='easy'?4:6;const h=Array.from({length:n*n},()=>0);const center=(n-1)/2;for(let z=0;z<n;z++)for(let x=0;x<n;x++){const d=Math.abs(x-center)+Math.abs(z-center);const max=Math.max(1,Math.round(n-d*.6));h[z*n+x]=Math.random()<.20?0:1+Math.floor(Math.random()*max)}h[(n*n/2)|0]=Math.max(1,h[(n*n/2)|0]);return {n,h}}
+function cubePattern(level){
+const n=level==='hard'?9:level==='easy'?4:6;
+const h=Array(n*n).fill(0),rnd=m=>Math.floor(Math.random()*m);
+if(level==='easy'){const c=(n-1)/2;for(let z=0;z<n;z++)for(let x=0;x<n;x++){const max=Math.max(1,Math.round(n-(Math.abs(x-c)+Math.abs(z-c))*.6));h[z*n+x]=Math.random()<.2?0:1+rnd(max)}h[n*n/2]=Math.max(1,h[n*n/2]);return {n,h}}
+const type=rnd(7),base=rnd(2),step=1+rnd(2),rot=rnd(4),mirror=rnd(2),block=n===6?2:3;
+for(let z=0;z<n;z++)for(let x=0;x<n;x++){
+let a=mirror?n-1-x:x,b=z;for(let r=0;r<rot;r++)[a,b]=[n-1-b,a];
+const u=Math.floor(a/block),v=Math.floor(b/block),ring=Math.min(a,b,n-1-a,n-1-b),center=(n-1)/2;
+let k;
+switch(type){
+case 0:k=base+1+step*u;break;
+case 1:k=base+1+step*Math.min(u,v);break;
+case 2:k=base+1+step*Math.floor(ring/(n===9?2:1));break;
+case 3:k=base+1+step*(2-Math.max(Math.abs(u-1),Math.abs(v-1)));break;
+case 4:k=base+1+step*((u+v)%2);break;
+case 5:k=(u===1&&v===1)?0:base+1+step*(u===1||v===1?1:0);break;
+default:k=base+1+step*Math.floor((Math.abs(a-center)+Math.abs(b-center))/block);break;
+}h[z*n+x]=Math.min(n,k);
+}return {n,h}
+}
 function init(g){if(g==='cube')return{pattern:null,startAt:0,done:false,winner:null,answers:[null,null],level:'normal'};if(g==='wall'){const b=Array(49).fill(0);for(const i of [0,6,16,32])b[i]=1;for(const i of [42,48,18,30])b[i]=2;return{b,turn:1,done:false,winner:null,walls:[],score:[0,0,0],owner:Array(49).fill(0),last:-1}}const b=Array(g==='gom'?81:g==='m'?24:25).fill(0);if(g==='b')for(const i of [0,4,20,24])b[i]=2;return{b,turn:1,left:[0,g==='m'?9:20,g==='m'?9:0],capture:false,done:false,winner:null,quiet:0,taken:0,last:-1}}
 const count=(s,p)=>s.b.filter(v=>v===p).length, mill=(s,i,p)=>mills.some(m=>m.includes(i)&&m.every(j=>s.b[j]===p)),adj=(g,i,j)=>(g==='m'?me:be).some(([a,b])=>a===i&&b===j||a===j&&b===i);
 function caps(s){const a=s.b.flatMap((v,i)=>v===3-s.turn?[i]:[]),o=a.filter(i=>!mill(s,i,3-s.turn));return o.length?o:a}
