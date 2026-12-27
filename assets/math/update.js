@@ -1,4 +1,4 @@
-const APP_VERSION='2.14.0';let registration=null,checking=false;
+const APP_VERSION='2.15.0';let registration=null,checking=false;
 function updateStatus(s){$('#updateStatus').textContent=s}
 async function checkVersion(manual=false){if(checking)return;checking=true;try{if(registration)await registration.update().catch(()=>{});const url=new URL('version.json',location.href);url.searchParams.set('_',Date.now());const response=await fetch(url,{cache:'no-store'});if(!response.ok)throw Error();const latest=(await response.json()).version;if(typeof latest!=='string')throw Error();if(latest!==APP_VERSION){updateStatus('新しいバージョン '+latest+' があります');$('#update').textContent='最新版に更新';if(manual){const next=new URL(location.href);next.searchParams.set('v',latest);next.searchParams.set('_',Date.now());location.replace(next.href)}}else{updateStatus('最新版です');if(manual){const next=new URL(location.href);next.searchParams.set('v',APP_VERSION);next.searchParams.set('_',Date.now());location.replace(next.href)}}}catch{updateStatus('更新を確認できません。通信状態を確認してください。')}finally{checking=false}}
 $('#version').textContent='v'+APP_VERSION;$('#update').onclick=()=>checkVersion(true);
