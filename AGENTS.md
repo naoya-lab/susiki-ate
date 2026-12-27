@@ -4,3 +4,5 @@
 - server/worker.js is the equation game Worker; board-server/worker.js is the board game Worker. Never deploy one in place of the other.
 - For each change, test game rules, script syntax, HTML asset paths, mobile layout and online behavior where possible. Record limitations. Keep version.json, assets/math/update.js and sw.js versions synchronized.
 - Prefer focused modules and shared pure rules; avoid changing unrelated games. Keep new game engines independently testable.
+
+- remove-one-server/worker.js: dedicated Remove One room service. Deploy by concatenating assets/remove-one/engine.js before the Worker source; keep CPU rules shared. Online supports 2–6 humans, CPU fills to seven.
