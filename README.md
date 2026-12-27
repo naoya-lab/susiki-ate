@@ -10,3 +10,5 @@
 - sw.js and version.json: app update and cache.
 
 See AGENTS.md for maintenance instructions. No build step required; GitHub Pages serves static files.
+
+- remove-one-server/worker.js: dedicated Remove One room service. Deploy by concatenating assets/remove-one/engine.js before the Worker source; keep CPU rules shared. Online supports 2–6 humans, CPU fills to seven.
