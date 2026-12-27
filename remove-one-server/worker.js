@@ -1,0 +1,21 @@
+const R=globalThis.RemoveOne;
+const headers={'Access-Control-Allow-Origin':'https://naoya-lab.github.io','Access-Control-Allow-Headers':'Content-Type','Access-Control-Allow-Methods':'POST, OPTIONS','Content-Type':'application/json','Cache-Control':'no-store'};
+const res=(v,status=200)=>new Response(JSON.stringify(v),{status,headers});
+const own=(o,k)=>Object.prototype.hasOwnProperty.call(o,k);
+function advance(r){const s=r.state,active=R.active(s);if(s.phase==='pair'&&active.every(p=>own(r.pairs,p.id))){R.reveal(s,r.pairs);r.cards={};for(const p of active)if(p.id>=r.members.length)r.cards[p.id]=R.choiceLevel(s,p,r.level)}
+if(s.phase==='choice'&&active.every(p=>own(r.cards,p.id))){r.record=R.resolve(s,r.cards);r.pairs={};r.cards={};r.acks=[]}}
+function prepare(r){r.record=null;r.pairs={};r.cards={};r.acks=[];if(r.state.phase==='done')return;for(const p of R.active(r.state))if(p.id>=r.members.length)r.pairs[p.id]=R.pairLevel(r.state,p,r.level);advance(r)}
+function view(r,me){const s=r.state;return {me,count:r.members.length,host:me===0,level:r.level,state:s?{round:s.round,phase:r.record?'result':s.phase,players:s.players.map(p=>({id:p.id,cpu:p.id>=r.members.length,points:p.points,badges:p.badges,active:p.active,rank:p.rank,...(p.id===me?{hand:p.hand,blocked:p.blocked}:{}),...(s.phase==='choice'&&!r.record&&p.active?{pair:s.pairs[p.id]}:{})})),qualified:s.qualified,final:s.final,record:r.record,submitted:s.phase==='pair'?own(r.pairs,me):own(r.cards,me),ready:r.acks.includes(me),submittedCount:R.active(s).filter(p=>own(s.phase==='pair'?r.pairs:r.cards,p.id)).length,activeCount:R.active(s).length}:null}}
+export class RemoveRoom{constructor(ctx){this.ctx=ctx}async fetch(req){try{const q=await req.json(),{op,token,round,a}=q;if(typeof token!=='string'||!/^[a-f0-9-]{36}$/.test(token))return res({error:'不正な参加情報'},400);
+return await this.ctx.storage.transaction(async t=>{let r=await t.get('room');if(r&&Date.now()-r.updated>86400000)r=null;
+if(op==='create'){if(r)throw Error('この合言葉は使用中です');r={members:[token],level:['weak','medium','strong'].includes(q.level)?q.level:'medium',state:null,pairs:{},cards:{},acks:[],record:null,updated:Date.now()}}
+else{if(!r)throw Error('ルームがありません');if(op==='join'&&!r.members.includes(token)){if(r.state)throw Error('対戦開始済み');if(r.members.length>=6)throw Error('満員です');r.members.push(token)}
+const me=r.members.indexOf(token);if(me<0)throw Error('参加情報がありません');
+if(op==='leave'){if(me===0||r.state){await t.delete('room');return res({ended:true})}r.members.splice(me,1);r.updated=Date.now();await t.put('room',r);return res({ended:true})}
+if(op==='start'){if(me!==0||r.state||r.members.length<2)throw Error('開始できません');r.state=R.create();prepare(r)}
+else if(op==='pair'||op==='choice'){const s=r.state,p=s?.players[me];if(!s||r.record||s.round!==round||!p?.active||s.phase!==op)throw Error('現在は選択できません');if(op==='pair'){if(own(r.pairs,me)||!Array.isArray(a)||a.length!==2||a[0]===a[1]||!a.every(n=>R.available(p).includes(n)))throw Error('無効な候補');r.pairs[me]=a}else{if(own(r.cards,me)||!s.pairs[me].includes(a))throw Error('無効なカード');r.cards[me]=a}advance(r)}
+else if(op==='next'){if(!r.record||round!==r.record.round)throw Error('結果が更新されました');const humans=R.active(r.state).filter(p=>p.id<r.members.length).map(p=>p.id);const required=humans.length?humans:[0];if(!r.acks.includes(me))r.acks.push(me);if(required.every(id=>r.acks.includes(id)))prepare(r)}
+else if(op==='rematch'){if(me!==0||r.record||r.state?.phase!=='done')throw Error('再戦できません');r.state=R.create();prepare(r)}
+else if(!['join','state'].includes(op))throw Error('不明な操作')}
+r.updated=Date.now();await t.put('room',r);return res(view(r,r.members.indexOf(token)))})}catch(e){return res({error:e.message},409)}}}
+export default{async fetch(req,env){if(req.headers.get('Origin')&&req.headers.get('Origin')!=='https://naoya-lab.github.io')return res({error:'Forbidden'},403);if(req.method==='OPTIONS')return new Response(null,{headers});const m=new URL(req.url).pathname.match(/^\/room\/(\d{6})$/);if(req.method!=='POST'||!m)return res({error:'Not found'},404);const body=await req.text();if(body.length>4096)return res({error:'Too large'},413);return env.ROOM.get(env.ROOM.idFromName(m[1])).fetch(new Request(req.url,{method:'POST',body}))}}
