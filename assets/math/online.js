@@ -1,0 +1,54 @@
+// Multiplayer: room identity and draft are kept separately from solo progress.
+const VERSUS_URL='wss://susiki-ate-versus.zshijintian.workers.dev';
+const VKEY='susiki-versus-v1';const VEMPTY='         ';
+let vs={room:null,token:null,mode:'resume',socket:null,state:null,draft:VEMPTY,cursor:0,attempt:0,timer:null,pending:false,accepted:false,intentional:false,round:null,stage:null,count:0,active:false};
+function vEl(id){return document.getElementById(id)}
+function vMsg(s){vEl('vMessage').textContent=s}
+function vStatus(s){vEl('vConnection').textContent=s}
+function vSave(){if(!vs.room||!vs.token||!vs.accepted)return;try{localStorage.setItem(VKEY,JSON.stringify({room:vs.room,token:vs.token,draft:vs.draft,cursor:vs.cursor,round:vs.round,stage:vs.stage,count:vs.count}))}catch{}}
+function vClear(){try{localStorage.removeItem(VKEY)}catch{}}
+function vMode(active){vs.active=active;vEl('solo').hidden=active;vEl('versus').hidden=!active;vEl('modeSolo').setAttribute('aria-pressed',String(!active));vEl('modeVersus').setAttribute('aria-pressed',String(active));if(active){if(vs.room&&vs.token&&!vs.socket&&!vs.timer)vConnect();vRender()}}
+function vCode(){return String(100000+crypto.getRandomValues(new Uint32Array(1))[0]%900000)}
+function vClose(){vs.intentional=true;if(vs.timer){clearTimeout(vs.timer);vs.timer=null}if(vs.socket){const old=vs.socket;vs.socket=null;try{old.close()}catch{}}}
+function vReset(message){vClose();vs.room=null;vs.token=null;vs.state=null;vs.accepted=false;vs.pending=false;vs.draft=VEMPTY;vs.cursor=0;vs.stage=null;vs.round=null;vs.count=0;vClear();vStatus('未接続');vMsg(message||'');vRender()}
+function vStart(mode){const code=vEl('vCode').value.trim();if(!/^\d{6}$/.test(code)){vMsg('合言葉を数字6桁で入力してください。');return}if(vs.room&&vs.accepted){vMsg('先に現在のルームを終了してください。');return}vClose();vs.room=code;vs.token=crypto.randomUUID();vs.mode=mode;vs.accepted=false;vs.state=null;vs.draft=VEMPTY;vs.cursor=0;vs.round=null;vs.stage=null;vs.count=0;vs.attempt=0;vs.pending=false;vConnect();vRender()}
+function vSend(payload){if(!vs.socket||vs.socket.readyState!==WebSocket.OPEN){vMsg('通信が切断されています。再接続をお待ちください。');return false}try{vs.socket.send(JSON.stringify(payload));return true}catch{vMsg('送信できませんでした');return false}}
+function vConnect(){if(!vs.room||!vs.token||vs.socket)return;vs.intentional=false;vStatus('接続中…');vMsg('');let sock;
+try{sock=new WebSocket(VERSUS_URL+'/room/'+vs.room)}catch{vStatus('接続できません');return}
+vs.socket=sock;const timeout=setTimeout(()=>{if(vs.socket===sock&&!vs.accepted){try{sock.close()}catch{}}},12000);
+sock.onopen=()=>{if(vs.socket!==sock)return;vStatus('認証中…');vSend({type:'hello',token:vs.token,mode:vs.accepted?'resume':vs.mode})};
+sock.onmessage=e=>{if(vs.socket!==sock)return;let p;try{p=JSON.parse(e.data)}catch{return}
+if(p.type==='state'){clearTimeout(timeout);const nextStage=p.phase==='setup'&&!p.ready[p.me]?'answer':p.phase==='playing'?'guess':'locked';const nextCount=p.rows[p.me].length;const changed=vs.round!==p.round||vs.stage!==nextStage||vs.count!==nextCount;if(changed){const previous=vs.state;const restore=nextStage==='answer'&&previous?.phase==='setup'&&previous?.ready[previous.me]&&previous.round===p.round;vs.draft=restore?previous.myAnswer:VEMPTY;vs.cursor=restore?8:0}if(p.phase==='playing'&&p.myGuess){vs.draft=p.myGuess;vs.cursor=8}vs.round=p.round;vs.stage=nextStage;vs.count=nextCount;vs.state=p;vs.pending=false;vs.accepted=true;vs.attempt=0;vStatus('接続済み');vMsg('');vSave();vRender()}
+else if(p.type==='ended'){clearTimeout(timeout);vReset(p.message||'ルームが終了しました')}
+else if(p.type==='error'){clearTimeout(timeout);vs.pending=false;if(!vs.accepted||p.message.includes('終了しました')||p.message.includes('参加情報がありません')){vReset(p.message)}else{vMsg(p.message);vRender()}}};
+sock.onclose=()=>{clearTimeout(timeout);if(vs.socket!==sock)return;vs.socket=null;vs.pending=false;if(vs.intentional)return;if(!vs.accepted){vReset('接続できませんでした。合言葉や通信状態を確認してください。');return}vStatus('再接続待ち');vMsg('通信が切断されました。自動で再接続します。');vRender();const delay=Math.min(20000,1000*2**Math.min(5,vs.attempt++));vs.timer=setTimeout(()=>{vs.timer=null;vConnect()},delay)};
+sock.onerror=()=>{if(vs.socket===sock)vStatus('通信エラー')};
+}
+function vRow(container,text,colors,editable){const l=document.createElement('div');l.className='line';for(let j=0;j<9;j++){const c=document.createElement(editable?'button':'div');c.className='cell '+(colors[j]||'')+(editable&&j===vs.cursor?' active':'');c.textContent=(text[j]||'').trim();if(editable){c.type='button';c.setAttribute('aria-label',(j+1)+'番目 '+(c.textContent||'空欄'));c.setAttribute('aria-pressed',String(j===vs.cursor));c.onclick=()=>{vs.cursor=j;vSave();vRender()}}l.append(c)}container.append(l)}
+function vRender(){const s=vs.state;vEl('vMenu').hidden=!!vs.room;vEl('vRoom').hidden=!vs.room;if(!vs.room)return;vEl('vRoomCode').textContent=vs.room;
+const connected=vs.socket?.readyState===WebSocket.OPEN&&vs.accepted;
+vEl('vPhase').textContent=!s?'相手との接続を準備しています…':s.phase==='finished'?'対戦終了':s.phase==='setup'?(s.players<2?'相手の参加を待っています':s.ready[s.me]?'あなたは確定済み・相手は考え中':s.ready[1-s.me]?'相手は確定済み・あなたは考え中':'お互いに数式を考え中'):s.guessReady?.[s.me]?'予想確定済み・相手が考え中…':s.guessReady?.[1-s.me]?'相手は確定済み・あなたは考え中':'お互いに予想を考え中';
+vEl('vReady').textContent=s?'参加 '+s.players+'/2人 ｜ あなた '+(s.ready[s.me]?'確定済み':'考え中')+' ｜ 相手 '+(s.players<2?'未参加':s.ready[1-s.me]?'確定済み':'考え中'):'';
+if(s?.phase==='playing')vEl('vReady').textContent='あなた '+(s.guessReady?.[s.me]?'確定済み':'考え中')+' ｜ 相手 '+(s.guessReady?.[1-s.me]?'確定済み':'考え中');
+vEl('vOwnAnswer').hidden=!s?.myAnswer;vEl('vOwnAnswer').textContent=s?.myAnswer?'自分の出題：'+s.myAnswer:'';
+const guessWaiting=!!s&&s.phase==='playing'&&s.guessReady?.[s.me];const waiting=(!!s&&s.phase==='setup'&&s.ready[s.me]&&!s.ready[1-s.me])||guessWaiting;vEl('vWaiting').hidden=!waiting;vEl('vWaitingText').textContent=s?.players<2?'確定済み・相手の参加待ち':'確定済み・相手が考え中…';vEl('vUnready').disabled=!connected||vs.pending;
+const answer=!!s&&s.phase==='setup'&&!s.ready[s.me];const playing=!!s&&s.phase==='playing';const finished=!!s&&s.phase==='finished';vEl('vPlay').hidden=!(answer||playing||finished);vEl('vSetupActions').hidden=!answer;
+vEl('vKeyboard').hidden=!(answer||playing)||guessWaiting;vEl('vBoardTitle').textContent=answer?'出題する数式':'あなたの予想';
+vEl('vHint').textContent=answer?'数学的に正しい9文字の数式を設定。自動生成もできます。':playing?'9マスを自由に入力できます。両者が予想を確定すると同時に色判定します。':'';
+const board=vEl('vBoard');board.replaceChildren();if(s&&(playing||finished)){for(const row of s.rows[s.me])vRow(board,row.text,row.colors,false)}if(answer||playing)vRow(board,vs.draft,[],!guessWaiting&&!vs.pending);
+vEl('vOpponent').hidden=!(playing||finished);const opp=vEl('vOpponentBoard');opp.replaceChildren();if(s)for(const row of s.rows[1-s.me])vRow(opp,row.text,row.colors,false);if(s&&!s.rows[1-s.me].length)opp.textContent='まだ予想はありません。';
+const submit=vEl('vSubmit');submit.textContent=answer?'出題を確定':'予想を確定';submit.disabled=!connected||vs.pending||(!answer&&(!playing||guessWaiting));
+vEl('vAuto').disabled=!answer||!connected||vs.pending;
+vEl('vResult').hidden=!finished;if(finished){vEl('vWinner').textContent=s.winner===null?'引き分け！':s.winner===s.me?'勝利！':'相手の勝利';vEl('vAnswers').textContent='自分：'+s.answers[s.me]+' ／ 相手：'+s.answers[1-s.me];vEl('vRematch').disabled=!connected||vs.pending||s.rematch[s.me];vEl('vRematch').textContent=s.rematch[s.me]?'相手の再戦希望を待っています':'再戦する'}
+vEl('vExit').disabled=!connected&&!!vs.accepted;
+}
+function vKey(c){const s=vs.state;if(!s||vs.pending)return;const answer=s.phase==='setup'&&!s.ready[s.me],playing=s.phase==='playing';if((!answer&&!playing)||(playing&&s.guessReady?.[s.me]))return;const a=[...vs.draft];if(c==='⌫'){if(a[vs.cursor]===' '&&vs.cursor>0)vs.cursor--;a[vs.cursor]=' ';vs.draft=a.join('')}else if(c==='ArrowLeft'||c==='ArrowRight'){vs.cursor=Math.max(0,Math.min(8,vs.cursor+(c==='ArrowLeft'?-1:1)))}else if(c==='判定'){if(a.some(x=>x===' '||!CHARS.includes(x))){vMsg('9マスすべて入力してください');return}if(answer){try{valid(vs.draft)}catch(e){vMsg(e.message);return}if(!confirm('この数式で出題しますか？'))return}if(vSend(answer?{type:'answer',answer:vs.draft}:{type:'guess',guess:vs.draft,round:s.round,step:s.rows[s.me].length})){vs.pending=true;setTimeout(()=>{if(vs.pending){vs.pending=false;vMsg('応答がありません。接続を確認してください。');vRender()}},10000)}}else if(c.length===1&&CHARS.includes(c)){a[vs.cursor]=c;vs.draft=a.join('');vs.cursor=Math.min(8,vs.cursor+1);vMsg('')}vSave();vRender()}
+for(const row of ['12345','67890',OPS+'=','⌫']){const div=document.createElement('div');div.className='keys';for(const c of row){const b=document.createElement('button');b.type='button';b.textContent=c;b.onclick=()=>vKey(c);div.append(b)}if(row==='⌫'){const b=document.createElement('button');b.type='button';b.id='vSubmit';b.className='submit';b.textContent='判定する';b.onclick=()=>vKey('判定');div.append(b)}vEl('vKeyboard').append(div)}
+vEl('modeSolo').onclick=()=>vMode(false);vEl('modeVersus').onclick=()=>vMode(true);vEl('vRandom').onclick=()=>{vEl('vCode').value=vCode()};vEl('vCreate').onclick=()=>vStart('create');vEl('vJoin').onclick=()=>vStart('join');vEl('vAuto').onclick=()=>{vs.draft=soloGenerate('random',[]);vs.cursor=8;vSave();vRender()};vEl('vCopy').onclick=async()=>{try{await navigator.clipboard.writeText(vs.room);vMsg('合言葉をコピーしました')}catch{vMsg('合言葉：'+vs.room)}};
+vEl('vExit').onclick=()=>{if(!vs.accepted){vReset('');return}if(confirm('対戦ルームを終了しますか？相手との対戦も終了します。'))vSend({type:'leave'})};
+vEl('vUnready').onclick=()=>{if(vs.pending)return;const s=vs.state;if(!s)return;if(vSend(s.phase==='playing'?{type:'unguess',round:s.round,step:s.rows[s.me].length}:{type:'unready'})){vs.pending=true;vRender();setTimeout(()=>{if(vs.pending){vs.pending=false;vRender()}},10000)}};
+vEl('vRematch').onclick=()=>{if(vSend({type:'rematch'})){vs.pending=true;vRender()}};
+document.addEventListener('keydown',e=>{if(vEl('mathGame').hidden||!vs.active||e.ctrlKey||e.metaKey||e.altKey||e.target.tagName==='INPUT')return;const c=({'-':'−','*':'×','/':'÷',Backspace:'⌫',Enter:'判定'})[e.key]||e.key;if(c.length===1&&CHARS.includes(c)||['⌫','判定','ArrowLeft','ArrowRight'].includes(c)){e.preventDefault();vKey(c)}});
+window.addEventListener('online',()=>{if(vs.accepted&&!vs.socket){if(vs.timer){clearTimeout(vs.timer);vs.timer=null}vConnect()}});document.addEventListener('visibilitychange',()=>{if(!document.hidden&&vs.accepted&&vs.active){if(vs.socket?.readyState===WebSocket.OPEN)vSend({type:'sync'});else if(!vs.socket&&!vs.timer)vConnect()}});
+try{const saved=JSON.parse(localStorage.getItem(VKEY));if(saved&&/^\d{6}$/.test(saved.room)&&typeof saved.token==='string'){Object.assign(vs,{room:saved.room,token:saved.token,draft:typeof saved.draft==='string'?saved.draft.padEnd(9,' ').slice(0,9):VEMPTY,cursor:Number.isInteger(saved.cursor)?Math.max(0,Math.min(8,saved.cursor)):0,round:saved.round,stage:saved.stage,count:saved.count,accepted:true,mode:'resume'});vMode(true)}}catch{}
+

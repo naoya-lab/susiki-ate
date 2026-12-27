@@ -1,0 +1,1 @@
+function showGame(){const math=location.hash==='#math';vEl('gameHome').hidden=math;vEl('mathGame').hidden=!math;vEl('backHome').hidden=!math;document.title=math?'数式当てゲーム':'パズルゲーム';if(math&&vs.active){vRender();if(vs.accepted&&vs.socket?.readyState===WebSocket.OPEN)vSend({type:'sync'})}window.scrollTo(0,0)}window.addEventListener('hashchange',showGame);showGame();
