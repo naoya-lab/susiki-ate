@@ -1,0 +1,25 @@
+name: Remove One regression
+on:
+  push:
+    paths:
+      - 'assets/remove-one/**'
+      - 'remove-one.html'
+      - 'remove-one-server/**'
+      - 'tests/remove-one*'
+      - '.github/workflows/remove-one.yml'
+  workflow_dispatch:
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test tests/remove-one.test.cjs
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install playwright
+      - run: python -m playwright install --with-deps chromium
+      - run: python tests/remove-one-browser.py
