@@ -1,4 +1,4 @@
-// Run with Python Playwright against a local checkout.
+# Run with Python Playwright against a local checkout.
 import os, subprocess, time, unittest
 from playwright.sync_api import sync_playwright
 class RemoveOneBrowser(unittest.TestCase):
